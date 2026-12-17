@@ -1,0 +1,10 @@
+{
+  "sdk": {
+<<<<<<< Updated upstream
+    "version": "8.0.100",
+=======
+    "version": "9.0.304",
+>>>>>>> Stashed changes
+    "rollForward": "latestFeature"
+  }
+}

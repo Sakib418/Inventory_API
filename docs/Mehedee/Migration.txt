@@ -1,0 +1,1 @@
+Add-Migration AdIdentityColumnInUser -Project InventoryAPI.Infrastructure -StartupProject InventoryAPI.Api

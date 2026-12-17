@@ -1,0 +1,76 @@
+name: CI / CD (.NET 8)
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+
+env:
+  DOTNET_VERSION: '8.0.x'
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v3
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build (Release)
+        run: dotnet build --configuration Release --no-restore
+
+      - name: Run tests
+        run: dotnet test --configuration Release --no-build --verbosity normal
+
+  # MonsterASP's Git deploy watches the `deploy` branch and builds + publishes it on every push
+  # (Deploy on push webhook). This job is the gate: only a master commit whose tests passed gets
+  # its migrations applied and is then fast-forwarded onto `deploy`.
+  deploy:
+    needs: build-and-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    permissions:
+      contents: write
+
+    env:
+      # Read by InventoryDbContextFactory both when the bundle is built and when it runs.
+      ConnectionStrings__DefaultConnection: ${{ secrets.DB_CONNECTION }}
+
+    steps:
+      # Full history: a shallow clone lacks the commit `deploy` points at, so git can't see the
+      # push is a fast-forward and rejects it ("fetch first").
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v3
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Build migrations bundle
+        run: |
+          dotnet tool restore
+          dotnet dotnet-ef migrations bundle -p src/InventoryAPI.Infrastructure -s src/InventoryAPI.Api -o ./efbundle
+
+      # Before the code goes live: migrations are additive, so the running version keeps working
+      # on the new schema, and a failed migration stops here with production untouched.
+      - name: Apply migrations to production
+        run: ./efbundle
+
+      - name: Fast-forward deploy branch
+        run: git push origin ${{ github.sha }}:refs/heads/deploy
